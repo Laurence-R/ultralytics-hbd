@@ -126,6 +126,7 @@ flipud: 0.0 # (float) vertical flip probability
 fliplr: 0.5 # (float) horizontal flip probability
 bgr: 0.0 # (float) RGB↔BGR channel swap probability
 mosaic: 1.0 # (float) mosaic augmentation probability
+pad_value: 114 # (int) fill of letterbox, mosaic and affine borders on the 0-255 scale, scaled to the image dtype
 mixup: 0.0 # (float) MixUp augmentation probability
 cutmix: 0.0 # (float) CutMix augmentation probability
 copy_paste: 0.0 # (float) copy-paste fraction of eligible objects (needs polygon labels)

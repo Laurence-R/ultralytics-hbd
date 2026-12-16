@@ -444,6 +444,7 @@ class Mosaic(BaseMixTransform):
         imgsz (int): Image size (height and width) after mosaic pipeline of a single image.
         p (float): Probability of applying the mosaic augmentation. Must be in the range 0-1.
         n (int): The grid size, either 4 (for 2x2) or 9 (for 3x3).
+        pad_value (int): Canvas fill on the 0-255 scale, scaled to the image dtype range.
         border (tuple[int, int]): Border size for height and width.
 
     Methods:
@@ -462,7 +463,7 @@ class Mosaic(BaseMixTransform):
         >>> augmented_labels = mosaic_aug(original_labels)
     """
 
-    def __init__(self, dataset, imgsz: int = 640, p: float = 1.0, n: int = 4):
+    def __init__(self, dataset, imgsz: int = 640, p: float = 1.0, n: int = 4, pad_value: int = 114):
         """Initialize the Mosaic augmentation object.
 
         This class performs mosaic augmentation by combining multiple (4 or 9) images into a single mosaic image. The
@@ -473,6 +474,7 @@ class Mosaic(BaseMixTransform):
             imgsz (int): Image size (height and width) after mosaic pipeline of a single image.
             p (float): Probability of applying the mosaic augmentation. Must be in the range 0-1.
             n (int): The grid size, either 4 (for 2x2) or 9 (for 3x3).
+            pad_value (int): Canvas fill on the 0-255 scale, scaled to the image dtype range.
         """
         assert 0 <= p <= 1.0, f"The probability should be in range [0, 1], but got {p}."
         assert n in {4, 9}, "grid must be equal to 4 or 9."
@@ -480,6 +482,7 @@ class Mosaic(BaseMixTransform):
         self.imgsz = imgsz
         self.border = (-imgsz // 2, -imgsz // 2)  # width, height
         self.n = n
+        self.pad_value = pad_value
         self.buffer_enabled = self.dataset.cache != "ram"
 
     def get_indexes(self):
@@ -612,7 +615,7 @@ class Mosaic(BaseMixTransform):
         if self.n == 4:
             img4 = np.full(
                 (self.imgsz * 2, self.imgsz * 2, labels["img"].shape[2]),
-                114 * img_max(dtype) / 255,  # 114 gray in the image dtype range
+                self.pad_value * img_max(dtype) / 255,  # fill gray in the image dtype range
                 dtype=dtype,
             )
             for item in layout:
@@ -625,7 +628,7 @@ class Mosaic(BaseMixTransform):
         elif self.n == 9:
             img9 = np.full(
                 (self.imgsz * 3, self.imgsz * 3, labels["img"].shape[2]),
-                114 * img_max(dtype) / 255,  # 114 gray in the image dtype range
+                self.pad_value * img_max(dtype) / 255,  # fill gray in the image dtype range
                 dtype=dtype,
             )
             for item in layout:
@@ -1085,6 +1088,7 @@ class RandomPerspective(BaseTransform):
         perspective (float): Perspective distortion factor.
         size (tuple[int, int] | None): Output size (width, height). If None, uses the input image size.
         preserve_obb (bool): Whether to preserve oriented-box direction when segments cross image boundaries.
+        pad_value (int): Border fill on the 0-255 scale, scaled to the image dtype range.
 
     Methods:
         get_params: Compute affine transformation matrix and related parameters.
@@ -1115,6 +1119,7 @@ class RandomPerspective(BaseTransform):
         perspective: float = 0.0,
         size: tuple[int, int] | None = None,
         preserve_obb: bool = False,
+        pad_value: int = 114,
     ):
         """Initialize RandomPerspective object with transformation parameters.
 
@@ -1130,6 +1135,7 @@ class RandomPerspective(BaseTransform):
             perspective (float): Perspective distortion factor.
             size (tuple[int, int] | None): Output size (width, height). If None, uses the input image size.
             preserve_obb (bool): Preserve oriented-box direction when transformed segments cross image boundaries.
+            pad_value (int): Border fill on the 0-255 scale, scaled to the image dtype range.
         """
         self.degrees = degrees
         self.translate = translate
@@ -1138,6 +1144,7 @@ class RandomPerspective(BaseTransform):
         self.perspective = perspective
         self.size = size
         self.preserve_obb = preserve_obb
+        self.pad_value = pad_value
 
     def _compute_affine_matrix(self, img: np.ndarray, size: tuple[int, int]) -> tuple[np.ndarray, float]:
         """Compute the affine transformation matrix without applying it.
@@ -1216,7 +1223,7 @@ class RandomPerspective(BaseTransform):
         M = params["M"]
         size = params["size"]
         # 4 values: cv2 tiles borderValue in blocks of 4, so a 3-tuple zeroes every 4th multispectral channel
-        border = (114 * img_max(img.dtype) / 255,) * 4  # 114 gray in the image dtype range
+        border = (self.pad_value * img_max(img.dtype) / 255,) * 4  # fill gray in the image dtype range
         if self.perspective:
             img = cv2.warpPerspective(img, M, dsize=size, borderValue=border)
         else:  # affine
@@ -2899,7 +2906,7 @@ def v8_transforms(dataset, imgsz: int, hyp: IterableSimpleNamespace) -> Compose:
         >>> hyp.augmentations = augmentations
         >>> transforms = v8_transforms(dataset, imgsz=640, hyp=hyp)
     """
-    mosaic = Mosaic(dataset, imgsz=imgsz, p=hyp.mosaic)
+    mosaic = Mosaic(dataset, imgsz=imgsz, p=hyp.mosaic, pad_value=hyp.pad_value)
     affine = RandomPerspective(
         degrees=hyp.degrees,
         translate=hyp.translate,
@@ -2908,6 +2915,7 @@ def v8_transforms(dataset, imgsz: int, hyp: IterableSimpleNamespace) -> Compose:
         perspective=hyp.perspective,
         size=(imgsz, imgsz),
         preserve_obb=getattr(dataset, "use_obb", False),
+        pad_value=hyp.pad_value,
     )
 
     pre_transform = Compose([mosaic, affine])
@@ -2917,7 +2925,7 @@ def v8_transforms(dataset, imgsz: int, hyp: IterableSimpleNamespace) -> Compose:
         pre_transform.append(
             CopyPaste(
                 dataset,
-                pre_transform=Compose([Mosaic(dataset, imgsz=imgsz, p=hyp.mosaic), affine]),
+                pre_transform=Compose([Mosaic(dataset, imgsz=imgsz, p=hyp.mosaic, pad_value=hyp.pad_value), affine]),
                 p=hyp.copy_paste,
                 mode=hyp.copy_paste_mode,
             )
