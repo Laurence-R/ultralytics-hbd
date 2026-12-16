@@ -191,6 +191,8 @@ class BaseModel(torch.nn.Module):
             (torch.Tensor | tuple[torch.Tensor, ...]): The last output of the model, or per-image embedding vectors if
                 `embed` is given.
         """
+        if (pre := getattr(self, "pre", None)) is not None:  # optional trainable input module, e.g. RAW preprocessing
+            x = pre(x)
         y, dt, embeddings = [], [], []  # outputs
         embed = frozenset(range(len(self.model))[i] for i in embed) if embed else {-1}
         max_idx = max(embed)

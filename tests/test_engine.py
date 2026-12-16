@@ -275,6 +275,24 @@ def test_nan_recovery():
     assert nan_injected[0], "NaN injection failed"
 
 
+def test_pre_module(tmp_path):
+    """Test an input module attached as `model.pre` runs first, is trained, and is saved with the model."""
+
+    class PreTrainer(detect.DetectionTrainer):
+        def get_model(self, cfg=None, weights=None, verbose=True):
+            model = super().get_model(cfg, weights, verbose)
+            model.pre = torch.nn.Conv2d(3, 3, 1)
+            self.initial_pre = model.pre.weight.detach().clone()
+            return model
+
+    overrides = {"data": "coco8.yaml", "model": "yolo26n.yaml", "imgsz": 32, "epochs": 1, "project": str(tmp_path)}
+    trainer = PreTrainer(overrides=overrides)
+    trainer.train()
+    model, _ = load_checkpoint(trainer.last)
+    assert isinstance(model.pre, torch.nn.Conv2d)
+    assert not torch.equal(model.pre.weight.float().cpu(), trainer.initial_pre.cpu()), "pre module was not trained"
+
+
 def test_checkpoint_fp16_overflow():
     """Test a finite model whose weights overflow fp16 is still checkpointed (clamped) instead of skipped."""
 
