@@ -2513,3 +2513,29 @@ def test_load_yolo_dota_whitespace_lines(tmp_path):
     )
     annos = load_yolo_dota(str(tmp_path), split="train")
     assert len(annos) == 1 and annos[0]["label"].shape == (2, 9)  # both rows parsed
+
+
+def test_pad_value():
+    """Mosaic, affine and letterbox borders are filled with the pad_value hyperparameter instead of 114 gray."""
+    import random
+
+    from ultralytics.data import build_yolo_dataset
+
+    data = check_det_dataset("coco8.yaml")
+    # Integer shifts only and no color change, so the two fills differ exactly where the borders are
+    overrides = {"imgsz": 64, "degrees": 0.0, "translate": 0.0, "scale": 0.0, "fliplr": 0.0, "hsv_s": 0.0, "hsv_v": 0.0}
+    images = {}
+    for pad in (114, 0):
+        cfg = get_cfg(overrides={**overrides, "hsv_h": 0.0, "pad_value": pad})
+        for mode in ("train", "val"):
+            dataset, batch = build_yolo_dataset(cfg, data["val"], 1, data, mode=mode), []
+            for i in range(len(dataset)):  # a mosaic crop can miss the canvas border, so check every image
+                random.seed(i)
+                np.random.seed(i)
+                batch.append(dataset[i]["img"])
+            images[pad, mode] = torch.stack(batch)
+    for mode in ("train", "val"):
+        a, b = images[114, mode], images[0, mode]
+        filled = a != b
+        assert filled.any(), f"no border in {mode}"
+        assert (a[filled] == 114).all() and (b[filled] == 0).all()
